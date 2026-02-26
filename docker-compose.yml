@@ -1,13 +1,64 @@
 services:
-  backend:
+
+  # ── PostgreSQL Database ───────────────────────────────────────────────────
+  db:
+    image: postgres:16-alpine
+    container_name: swipelearning-db
+    environment:
+      POSTGRES_USER:     postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB:       swipelearning
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # ── Backend Instance 1 ────────────────────────────────────────────────────
+  backend1:
     build:
       context: .
       dockerfile: docker/backend.Dockerfile
-    container_name: swipelearning-backend
-    ports:
-      - "8000:8000"
+    container_name: swipelearning-backend1
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000
     volumes:
       - ./backend:/app
     environment:
-      - PYTHONUNBUFFERED=1
-    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+      DATABASE_URL: postgresql://postgres:postgres@db:5432/swipelearning
+      SECRET_KEY:   super-secret-jwt-key-change-in-production-2026
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # ── Backend Instance 2 ────────────────────────────────────────────────────
+  backend2:
+    build:
+      context: .
+      dockerfile: docker/backend.Dockerfile
+    container_name: swipelearning-backend2
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000
+    volumes:
+      - ./backend:/app
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@db:5432/swipelearning
+      SECRET_KEY:   super-secret-jwt-key-change-in-production-2026
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # ── Nginx (Load Balancer + Frontend) ─────────────────────────────────────
+  nginx:
+    build:
+      context: .
+      dockerfile: docker/frontend.Dockerfile
+    container_name: swipelearning-nginx
+    ports:
+      - "80:80"
+    depends_on:
+      - backend1
+      - backend2
+
+volumes:
+  postgres_data:

@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SwipeLearning</title>
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+
+  <!-- ── Auth View ──────────────────────────────────────────────────────── -->
+  <div id="auth-view" class="auth-container">
+    <div class="auth-card">
+      <div class="logo">
+        <span class="logo-icon">⚡</span>
+        <h1>SwipeLearning</h1>
+        <p class="tagline">Distributed Flashcard Learning Platform</p>
+      </div>
+
+      <div class="tab-group">
+        <button class="tab active" id="tab-login" onclick="switchTab('login')">Login</button>
+        <button class="tab" id="tab-register" onclick="switchTab('register')">Register</button>
+      </div>
+
+      <!-- Login -->
+      <form id="login-form" onsubmit="handleLogin(event)">
+        <div class="form-group">
+          <label>Username</label>
+          <input type="text" id="login-username" required placeholder="Your username" autocomplete="username" />
+        </div>
+        <div class="form-group">
+          <label>Password</label>
+          <input type="password" id="login-password" required placeholder="Your password" autocomplete="current-password" />
+        </div>
+        <div id="login-error" class="error-msg hidden"></div>
+        <button type="submit" class="btn btn-primary btn-full" id="login-btn">Sign In</button>
+      </form>
+
+      <!-- Register -->
+      <form id="register-form" class="hidden" onsubmit="handleRegister(event)">
+        <div class="form-group">
+          <label>Username</label>
+          <input type="text" id="reg-username" required placeholder="Choose a username" autocomplete="username" />
+        </div>
+        <div class="form-group">
+          <label>Email</label>
+          <input type="email" id="reg-email" required placeholder="you@example.com" autocomplete="email" />
+        </div>
+        <div class="form-group">
+          <label>Password</label>
+          <input type="password" id="reg-password" required placeholder="Min. 8 characters" minlength="8" autocomplete="new-password" />
+        </div>
+        <div id="register-error" class="error-msg hidden"></div>
+        <button type="submit" class="btn btn-primary btn-full" id="register-btn">Create Account</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- ── App View ───────────────────────────────────────────────────────── -->
+  <div id="app-view" class="hidden">
+
+    <!-- Navbar -->
+    <nav class="navbar">
+      <button class="nav-brand" onclick="showView('dashboard')">⚡ SwipeLearning</button>
+      <div class="nav-right">
+        <span id="nav-username" class="nav-user"></span>
+        <button class="btn btn-ghost-sm" onclick="handleLogout()">Logout</button>
+      </div>
+    </nav>
+
+    <!-- Dashboard -->
+    <div id="dashboard-view" class="view container">
+      <div class="view-header">
+        <h2>My Decks</h2>
+        <button class="btn btn-primary" onclick="showDeckModal()">+ New Deck</button>
+      </div>
+      <div id="decks-grid" class="decks-grid"></div>
+      <div id="no-decks" class="empty-state hidden">
+        <div class="empty-icon">📚</div>
+        <p>No decks yet. Create your first deck to get started!</p>
+        <button class="btn btn-primary" onclick="showDeckModal()">Create Deck</button>
+      </div>
+    </div>
+
+    <!-- Deck Detail -->
+    <div id="deck-detail-view" class="view container hidden">
+      <div class="view-header">
+        <div class="header-left">
+          <button class="btn btn-ghost-sm" onclick="showView('dashboard')">← Back</button>
+          <div>
+            <h2 id="deck-detail-title"></h2>
+            <p id="deck-detail-desc" class="deck-desc"></p>
+          </div>
+        </div>
+        <div class="header-right">
+          <button class="btn btn-success" id="study-btn" onclick="startStudy()">▶ Study</button>
+          <button class="btn btn-danger-outline" onclick="confirmDeleteDeck()">Delete Deck</button>
+        </div>
+      </div>
+
+      <!-- Add Card -->
+      <div class="add-card-panel">
+        <h3>Add a Card</h3>
+        <form onsubmit="handleAddCard(event)" class="card-form">
+          <div class="form-group">
+            <label>Front (Question)</label>
+            <textarea id="card-front" required placeholder="Type the question or term…" rows="3"></textarea>
+          </div>
+          <div class="form-group">
+            <label>Back (Answer)</label>
+            <textarea id="card-back" required placeholder="Type the answer or definition…" rows="3"></textarea>
+          </div>
+          <button type="submit" class="btn btn-primary">Add Card</button>
+        </form>
+      </div>
+
+      <!-- Card List -->
+      <div class="cards-section">
+        <h3 id="cards-count-title">Cards</h3>
+        <div id="cards-list" class="cards-list"></div>
+        <div id="no-cards" class="empty-state hidden">
+          <div class="empty-icon">🃏</div>
+          <p>No cards yet. Add your first card above!</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Study View -->
+    <div id="study-view" class="view container hidden">
+      <div class="view-header">
+        <button class="btn btn-ghost-sm" onclick="exitStudy()">← Exit</button>
+        <h2 id="study-deck-title"></h2>
+        <div></div>
+      </div>
+
+      <!-- Progress -->
+      <div class="progress-section">
+        <div class="progress-bar-wrap">
+          <div class="progress-bar-bg">
+            <div id="progress-fill" class="progress-bar-fill"></div>
+          </div>
+        </div>
+        <div class="progress-labels">
+          <span id="progress-text">0 / 0</span>
+          <span id="known-text" class="known-label">✓ 0 known</span>
+        </div>
+      </div>
+
+      <!-- Complete Screen -->
+      <div id="study-complete" class="complete-screen hidden">
+        <div class="complete-card">
+          <div class="complete-icon">🎉</div>
+          <h2>Session Complete!</h2>
+          <p id="complete-stats" class="complete-stats"></p>
+          <div class="complete-actions">
+            <button class="btn btn-primary" onclick="restartStudy()">Study Again</button>
+            <button class="btn btn-ghost-sm" onclick="exitStudy()">Back to Deck</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Flashcard -->
+      <div id="study-card-area" class="study-card-area">
+        <div class="flashcard" id="flashcard" onclick="flipCard()">
+          <div class="flashcard-inner" id="flashcard-inner">
+            <div class="flashcard-face flashcard-front">
+              <span class="face-label">Question</span>
+              <div id="card-front-text" class="face-content"></div>
+              <span class="flip-hint">Click to reveal answer</span>
+            </div>
+            <div class="flashcard-face flashcard-back">
+              <span class="face-label">Answer</span>
+              <div id="card-back-text" class="face-content"></div>
+            </div>
+          </div>
+        </div>
+
+        <div id="answer-btns" class="answer-btns hidden">
+          <button class="btn btn-unknown" onclick="submitAnswer(false)">✗ Don't Know</button>
+          <button class="btn btn-known" onclick="submitAnswer(true)">✓ Know It!</button>
+        </div>
+      </div>
+    </div>
+
+  </div><!-- /app-view -->
+
+  <!-- ── Deck Modal ─────────────────────────────────────────────────────── -->
+  <div id="deck-modal" class="modal-overlay hidden" onclick="closeDeckModal(event)">
+    <div class="modal">
+      <h3>Create New Deck</h3>
+      <form onsubmit="handleCreateDeck(event)">
+        <div class="form-group">
+          <label>Title</label>
+          <input type="text" id="new-deck-title" required placeholder="e.g. Spanish Vocabulary" />
+        </div>
+        <div class="form-group">
+          <label>Description <span class="optional">(optional)</span></label>
+          <input type="text" id="new-deck-desc" placeholder="Brief description…" />
+        </div>
+        <div id="deck-modal-error" class="error-msg hidden"></div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-ghost-sm" onclick="hideDeckModal()">Cancel</button>
+          <button type="submit" class="btn btn-primary">Create</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="/js/api.js"></script>
+  <script src="/js/app.js"></script>
+</body>
+</html>
