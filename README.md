@@ -1,93 +1,182 @@
 # SwipeLearning
 
+A flashcard-based learning application built as a **Distributed Systems** challenge project.
+Users can create decks of flashcards and swipe through them (like/dislike) to mark their
+learning progress. The system deliberately runs two stateless backend instances behind a
+load balancer to demonstrate horizontal scaling, shared-state management via a central
+database, and JWT-based authentication across replicated services.
 
+---
 
-## Getting started
+## Project Idea
 
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
+Traditional flashcard apps run as monoliths. SwipeLearning splits the same functionality
+across a load-balanced, multi-instance backend to explore the following distributed systems
+concepts first-hand:
 
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
+- **Stateless service replicas** – any request can be handled by any backend instance
+- **Shared persistent state** – a single PostgreSQL database owned by no individual service
+- **Distributed authentication** – JWT tokens verified independently by each replica
+- **Horizontal scalability** – adding a third backend instance requires zero code changes
+- **Observability under load** – k6 load tests expose bottlenecks across the cluster
 
-## Add your files
+---
 
-* [Create](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#create-a-file) or [upload](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#upload-a-file) files
-* [Add files using the command line](https://docs.gitlab.com/topics/git/add_files/#add-files-to-a-git-repository) or push an existing Git repository with the following command:
+## Planned Architecture
 
 ```
-cd existing_repo
-git remote add origin https://gitlab.ost.ch/yves.fricker/swipelearning.git
-git branch -M main
-git push -uf origin main
+Browser
+   |
+   | HTTP :80
+   v
++---------------------------+
+|        Nginx              |  <-- reverse proxy + static file server
+|  (Load Balancer + SPA)    |
++---------------------------+
+   |  round-robin /api/*
+   +-------------------+
+   |                   |
+   v                   v
++----------+     +----------+
+| backend1 |     | backend2 |  <-- stateless FastAPI replicas
+|  :8000   |     |  :8000   |
++----------+     +----------+
+        \             /
+         \           /
+          v         v
+     +------------------+
+     |   PostgreSQL 16   |  <-- single source of truth
+     |   swipelearning   |
+     +------------------+
 ```
 
-## Integrate with your tools
+### Component Details
 
-* [Set up project integrations](https://gitlab.ost.ch/yves.fricker/swipelearning/-/settings/integrations)
+| Layer | Component | Responsibility |
+|---|---|---|
+| **Client** | Vanilla JS SPA | Renders card decks, swipe UI, login/register forms |
+| **Reverse Proxy** | Nginx | Serves `index.html`, proxies `/api/*` to backend pool, round-robin LB |
+| **Backend** | FastAPI × 2 | REST API, business logic, JWT validation, SQLAlchemy ORM |
+| **Auth** | JWT (python-jose) | Stateless token issued on login, verified on every protected route |
+| **Database** | PostgreSQL 16 | Users, decks, cards, swipe history – shared across both replicas |
 
-## Collaborate with your team
+### Request Flow
 
-* [Invite team members and collaborators](https://docs.gitlab.com/ee/user/project/members/)
-* [Create a new merge request](https://docs.gitlab.com/ee/user/project/merge_requests/creating_merge_requests.html)
-* [Automatically close issues from merge requests](https://docs.gitlab.com/ee/user/project/issues/managing_issues.html#closing-issues-automatically)
-* [Enable merge request approvals](https://docs.gitlab.com/ee/user/project/merge_requests/approvals/)
-* [Set auto-merge](https://docs.gitlab.com/user/project/merge_requests/auto_merge/)
+```
+1. User opens browser  →  Nginx serves index.html + static assets
+2. User registers/logs in  →  POST /api/auth/...  →  backend (any replica)
+                              backend issues JWT  →  returned to browser
+3. User loads decks  →  GET /api/decks  (JWT in Authorization header)
+                     →  Nginx routes to backend1 or backend2 (round-robin)
+                     →  replica validates JWT locally (no shared session store needed)
+                     →  SQLAlchemy queries shared PostgreSQL
+                     →  JSON response back through Nginx
+4. User swipes card  →  POST /api/cards/{id}/swipe  →  same flow as step 3
+```
 
-## Test and Deploy
+---
 
-Use the built-in continuous integration in GitLab.
+## Tech Stack
 
-* [Get started with GitLab CI/CD](https://docs.gitlab.com/ee/ci/quick_start/)
-* [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/ee/user/application_security/sast/)
-* [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/ee/topics/autodevops/requirements.html)
-* [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/ee/user/clusters/agent/)
-* [Set up protected environments](https://docs.gitlab.com/ee/ci/environments/protected_environments.html)
+| Area | Technology | Why |
+|---|---|---|
+| **Backend** | Python 3.12 + FastAPI | Async-ready, auto-generated OpenAPI docs, strong type hints via Pydantic |
+| **ASGI Server** | Uvicorn | Production-grade ASGI, used directly inside Docker containers |
+| **ORM** | SQLAlchemy 2.0 | Declarative models, migration-friendly, works well with async |
+| **Authentication** | JWT via python-jose + passlib/bcrypt | Stateless – no sticky sessions, perfect for replicated services |
+| **Database** | PostgreSQL 16 | ACID-compliant, excellent concurrency, reliable under load |
+| **Frontend** | Vanilla HTML + CSS + JavaScript | No build step, trivially served as static files by Nginx |
+| **Reverse Proxy / LB** | Nginx | Round-robin upstream pool, `/api/` path-based routing |
+| **Containerisation** | Docker + Docker Compose | One-command local cluster with all services networked together |
+| **Load Testing** | k6 | Script-based HTTP load tests, measures replica fairness & throughput |
 
-***
+---
 
-# Editing this README
+## Project Structure
 
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thanks to [makeareadme.com](https://www.makeareadme.com/) for this template.
+```
+swipelearning/
+├── backend/
+│   ├── app/
+│   │   ├── api/          # Route handlers (auth, decks, cards, swipe)
+│   │   ├── core/         # Config, JWT helpers, security utilities
+│   │   ├── db/           # Database session factory
+│   │   ├── models/       # SQLAlchemy ORM models
+│   │   ├── schemas/      # Pydantic request / response schemas
+│   │   ├── services/     # Business logic layer
+│   │   └── main.py       # FastAPI app factory
+│   ├── requirements.txt
+│   └── run.py
+├── frontend/
+│   ├── index.html
+│   ├── css/style.css
+│   └── js/
+│       ├── api.js        # Fetch wrappers + JWT token management
+│       └── app.js        # UI logic, swipe interactions
+├── docker/
+│   ├── backend.Dockerfile
+│   ├── frontend.Dockerfile
+│   └── nginx.conf        # Upstream pool + location rules
+├── k6/                   # Load test scripts
+├── docs/                 # Additional documentation / diagrams
+└── docker-compose.yml    # Full cluster definition
+```
 
-## Suggestions for a good README
+---
 
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
+## Getting Started
 
-## Name
-Choose a self-explaining name for your project.
+### Prerequisites
 
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
+- [Docker Desktop](https://www.docker.com/products/docker-desktop/) (includes Compose)
 
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
+### Run the cluster
 
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
+```bash
+# Build images and start all services
+docker compose up --build
 
-## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
+# The app is available at http://localhost
+```
 
-## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
+Services started by Docker Compose:
 
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
+| Container | Role | Internal address |
+|---|---|---|
+| `swipelearning-db` | PostgreSQL 16 | `db:5432` |
+| `swipelearning-backend1` | FastAPI replica 1 | `backend1:8000` |
+| `swipelearning-backend2` | FastAPI replica 2 | `backend2:8000` |
+| `swipelearning-nginx` | Load balancer + frontend | `localhost:80` |
 
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
+### Run load tests
 
-## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
+```bash
+# Requires k6 installed locally: https://grafana.com/docs/k6/latest/set-up/install-k6/
+k6 run k6/<script>.js
+```
 
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
+---
 
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
+## Key Distributed Systems Properties
 
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
+### Statelessness
+Both backend replicas share no in-memory state. Every request carries a self-contained JWT,
+so any replica can authenticate and serve it without coordination.
 
-## License
-For open source projects, say how it is licensed.
+### Shared Database as Single Source of Truth
+All writes (register, create deck, swipe) go to the same PostgreSQL instance.
+PostgreSQL's MVCC concurrency control handles concurrent requests from both replicas safely.
 
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+### Load Balancing
+Nginx distributes requests using round-robin across `backend1` and `backend2`.
+Adding `backend3` requires only a new Compose service and a single line in `nginx.conf`.
+
+### Failure Isolation
+If one backend replica crashes, Nginx continues routing to the remaining healthy replica.
+The database tier is the current single point of failure (acceptable for this challenge scope).
+
+---
+
+## Author
+
+Yves Fricker — OST Distributed Systems, 2026
