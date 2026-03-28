@@ -1,6 +1,8 @@
 services:
 
-  # ── PostgreSQL Database ───────────────────────────────────────────────────
+  # ── PostgreSQL Datenbank ──────────────────────────────────────────────────────
+  # Eine einzige geteilte Datenbank — beide Backend-Instanzen lesen und schreiben hier.
+  # So bleibt der Zustand konsistent, egal welche Instanz die Anfrage bearbeitet.
   db:
     image: postgres:16-alpine
     container_name: swipelearning-db
@@ -9,14 +11,19 @@ services:
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB:       swipelearning
     volumes:
+      # Persistenz: Daten bleiben erhalten, auch wenn der Container neu startet.
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
+      # Nginx startet erst, wenn die DB wirklich bereit ist (pg_isready).
       test: ["CMD-SHELL", "pg_isready -U postgres"]
       interval: 5s
       timeout: 5s
       retries: 10
+    restart: unless-stopped
 
-  # ── Backend Instance 1 ────────────────────────────────────────────────────
+  # ── Backend Instanz 1 ─────────────────────────────────────────────────────────
+  # Stateless FastAPI-Server — kein lokaler State, keine Session.
+  # Jede Anfrage ist unabhängig: JWT prüfen und DB-Abfrage machen, fertig.
   backend1:
     build:
       context: .
@@ -26,13 +33,18 @@ services:
     volumes:
       - ./backend:/app
     environment:
+      # Beide Instanzen benutzen denselben SECRET_KEY → JWT ist instanzübergreifend gültig.
       DATABASE_URL: postgresql://postgres:postgres@db:5432/swipelearning
       SECRET_KEY:   super-secret-jwt-key-change-in-production-2026
     depends_on:
       db:
         condition: service_healthy
+    # Automatischer Neustart bei Absturz — ausser der Container wurde manuell gestoppt
+    restart: unless-stopped
 
-  # ── Backend Instance 2 ────────────────────────────────────────────────────
+  # ── Backend Instanz 2 ─────────────────────────────────────────────────────────
+  # Identische Konfiguration wie backend1.
+  # Nginx verteilt Anfragen im Round-Robin zwischen backend1 und backend2.
   backend2:
     build:
       context: .
@@ -47,18 +59,26 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    restart: unless-stopped
 
-  # ── Nginx (Load Balancer + Frontend) ─────────────────────────────────────
+  # ── Nginx (Load Balancer + Frontend) ─────────────────────────────────────────
+  # Nginx übernimmt zwei Aufgaben:
+  #   1. Statische Dateien ausliefern (HTML/CSS/JS des Frontends)
+  #   2. /api/* Anfragen an backend1/backend2 weiterleiten (Reverse Proxy)
+  # Nginx ist der einzige öffentliche Einstiegspunkt — alles läuft über Port 80.
   nginx:
     build:
       context: .
       dockerfile: docker/frontend.Dockerfile
     container_name: swipelearning-nginx
     ports:
+      # Port 80 des Hosts → Port 80 im Container (einziger öffentlicher Einstiegspunkt)
       - "80:80"
     depends_on:
       - backend1
       - backend2
+    restart: unless-stopped
 
 volumes:
+  # Benanntes Volume → Docker verwaltet den Speicherort.
   postgres_data:

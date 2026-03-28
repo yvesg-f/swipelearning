@@ -1,3 +1,8 @@
+# cards.py — CRUD-Endpunkte für Lernkarten + Study-Modus
+#
+# Alle Endpunkte sind durch JWT geschützt.
+# Ein Benutzer kann nur Karten in seinen eigenen Decks verwalten.
+
 from datetime import datetime
 from typing import List
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -12,7 +17,7 @@ from app.api.deps import get_current_user
 router = APIRouter(tags=["cards"])
 
 
-# ── Card CRUD ────────────────────────────────────────────────────────────────
+# ── Karten CRUD ───────────────────────────────────────────────────────────────
 
 @router.get("/decks/{deck_id}/cards", response_model=List[CardOut])
 def get_cards(
@@ -20,6 +25,7 @@ def get_cards(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    # Prüfen ob das Deck dem User gehört, dann alle Karten zurückgeben
     deck = db.query(Deck).filter(Deck.id == deck_id, Deck.user_id == current_user.id).first()
     if not deck:
         raise HTTPException(status_code=404, detail="Deck not found")
@@ -33,6 +39,7 @@ def create_card(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    # Neue Karte (Vorder- und Rückseite) in einem Deck anlegen
     deck = db.query(Deck).filter(Deck.id == deck_id, Deck.user_id == current_user.id).first()
     if not deck:
         raise HTTPException(status_code=404, detail="Deck not found")
@@ -50,6 +57,7 @@ def update_card(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    # Karte aktualisieren — JOIN auf Deck stellt sicher, dass der User Eigentümer ist
     card = (
         db.query(Card)
         .join(Deck)
@@ -71,6 +79,7 @@ def delete_card(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    # Karte löschen (inkl. zugehöriger StudyProgress-Einträge via cascade)
     card = (
         db.query(Card)
         .join(Deck)
@@ -83,7 +92,7 @@ def delete_card(
     db.commit()
 
 
-# ── Study Mode ───────────────────────────────────────────────────────────────
+# ── Study-Modus ───────────────────────────────────────────────────────────────
 
 @router.get("/decks/{deck_id}/study", response_model=List[CardOut])
 def get_study_cards(
@@ -91,6 +100,7 @@ def get_study_cards(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    # Alle Karten eines Decks zum Lernen laden (Reihenfolge von der DB)
     deck = db.query(Deck).filter(Deck.id == deck_id, Deck.user_id == current_user.id).first()
     if not deck:
         raise HTTPException(status_code=404, detail="Deck not found")
@@ -104,6 +114,8 @@ def submit_study_answer(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    # Lernfortschritt speichern: known=True (gewusst) oder known=False (nicht gewusst).
+    # StudyProgress wird angelegt oder aktualisiert (Upsert-Muster).
     card = (
         db.query(Card)
         .join(Deck)
@@ -113,6 +125,7 @@ def submit_study_answer(
     if not card:
         raise HTTPException(status_code=404, detail="Card not found")
 
+    # Bestehenden Fortschritt suchen
     progress = (
         db.query(StudyProgress)
         .filter(
@@ -122,9 +135,11 @@ def submit_study_answer(
         .first()
     )
     if progress:
+        # Bestehenden Eintrag aktualisieren
         progress.known = answer.known
         progress.last_reviewed = datetime.utcnow()
     else:
+        # Neuen Eintrag anlegen (erster Durchgang)
         progress = StudyProgress(
             user_id=current_user.id,
             card_id=answer.card_id,
@@ -141,6 +156,7 @@ def get_study_progress(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    # Lernfortschritt für alle Karten eines Decks abrufen
     deck = db.query(Deck).filter(Deck.id == deck_id, Deck.user_id == current_user.id).first()
     if not deck:
         raise HTTPException(status_code=404, detail="Deck not found")

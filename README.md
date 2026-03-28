@@ -22,7 +22,7 @@ concepts first-hand:
 
 ---
 
-## Planned Architecture
+## Architecture
 
 ```
 Browser
@@ -71,7 +71,7 @@ Browser
                      →  replica validates JWT locally (no shared session store needed)
                      →  SQLAlchemy queries shared PostgreSQL
                      →  JSON response back through Nginx
-4. User swipes card  →  POST /api/cards/{id}/swipe  →  same flow as step 3
+4. User swipes card  →  POST /api/decks/{id}/study  →  same flow as step 3
 ```
 
 ---
@@ -98,7 +98,7 @@ Browser
 swipelearning/
 ├── backend/
 │   ├── app/
-│   │   ├── api/          # Route handlers (auth, decks, cards, swipe)
+│   │   ├── api/          # Route handlers (auth, decks, cards, study)
 │   │   ├── core/         # Config, JWT helpers, security utilities
 │   │   ├── db/           # Database session factory
 │   │   ├── models/       # SQLAlchemy ORM models

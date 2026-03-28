@@ -32,3 +32,10 @@ Thumbs.db
 
 # k6 results
 k6/results/
+
+# Docs folder (local planning files)
+docs/
+
+# Claude AI files
+.claude/
+*.jsonl

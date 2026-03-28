@@ -1,3 +1,8 @@
+# decks.py — CRUD-Endpunkte für Lernkarten-Stapel (Decks)
+#
+# Alle Endpunkte sind durch JWT geschützt (Depends(get_current_user)).
+# Ein Benutzer sieht und verwaltet nur seine eigenen Decks (user_id-Filter).
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -14,6 +19,7 @@ router = APIRouter(prefix="/decks", tags=["decks"])
 
 @router.get("/", response_model=List[DeckOut])
 def get_decks(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    # Alle Decks des eingeloggten Benutzers laden, inkl. Anzahl Karten pro Deck
     rows = (
         db.query(Deck, func.count(Card.id).label("card_count"))
         .outerjoin(Card, Card.deck_id == Deck.id)
@@ -21,6 +27,7 @@ def get_decks(db: Session = Depends(get_db), current_user: User = Depends(get_cu
         .group_by(Deck.id)
         .all()
     )
+    # Ergebnis in DeckOut-Objekte umwandeln
     result = []
     for deck, card_count in rows:
         result.append(
@@ -43,6 +50,7 @@ def create_deck(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    # Neues Deck anlegen — user_id wird aus dem JWT-Token gesetzt, nicht vom Client
     deck = Deck(**deck_data.model_dump(), user_id=current_user.id)
     db.add(deck)
     db.commit()
@@ -54,7 +62,7 @@ def create_deck(
         user_id=deck.user_id,
         created_at=deck.created_at,
         updated_at=deck.updated_at,
-        card_count=0,
+        card_count=0,  # Neues Deck hat noch keine Karten
     )
 
 
@@ -64,6 +72,7 @@ def get_deck(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    # Ein einzelnes Deck laden — nur wenn es dem eingeloggten User gehört
     row = (
         db.query(Deck, func.count(Card.id).label("card_count"))
         .outerjoin(Card, Card.deck_id == Deck.id)
@@ -92,6 +101,7 @@ def update_deck(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    # Deck aktualisieren (nur Felder, die im Request angegeben sind)
     deck = db.query(Deck).filter(Deck.id == deck_id, Deck.user_id == current_user.id).first()
     if not deck:
         raise HTTPException(status_code=404, detail="Deck not found")
@@ -117,6 +127,7 @@ def delete_deck(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    # Deck löschen — cascade löscht auch alle zugehörigen Karten (Deck-Modell)
     deck = db.query(Deck).filter(Deck.id == deck_id, Deck.user_id == current_user.id).first()
     if not deck:
         raise HTTPException(status_code=404, detail="Deck not found")
