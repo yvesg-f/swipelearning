@@ -1,0 +1,67 @@
+PS C:\Users\yfric\Desktop\Distributedsystem\Projekt-Lernkarten\swipelearning> & "C:\Program Files\k6\k6.exe" run k6/load_test.js
+
+         /\      Grafana   /‾‾/  
+    /\  /  \     |\  __   /  /   
+   /  \/    \    | |/ /  /   ‾‾\ 
+  /          \   |   (  |  (‾)  |
+ / __________ \  |_|\_\  \_____/ 
+
+
+     execution: local
+        script: k6/load_test.js
+        output: -
+
+     scenarios: (100.00%) 1 scenario, 20 max VUs, 1m20s max duration (incl. graceful stop):
+              * default: Up to 20 looping VUs for 50s over 3 stages (gracefulRampDown: 30s, gracefulStop: 30s)
+
+INFO[0051] Load test complete. Check thresholds above for pass/fail.  source=console
+
+
+  █ THRESHOLDS 
+
+    error_rate
+    ✓ 'rate<0.05' rate=0.00%
+
+    http_req_duration
+    ✓ 'p(95)<500' p(95)=36.58ms
+
+
+  █ TOTAL RESULTS 
+
+    checks_total.......: 2778    53.655379/s
+    checks_succeeded...: 100.00% 2778 out of 2778
+    checks_failed......: 0.00%   0 out of 2778
+
+    ✓ registered
+    ✓ logged in
+    ✓ deck created
+    ✓ decks status 200
+    ✓ decks is array
+    ✓ health ok
+
+    CUSTOM
+    deck_list_latency..............: avg=24.75ms  min=11ms     med=23ms     max=73ms     p(90)=36ms     p(95)=41ms    
+    error_rate.....................: 0.00%  0 out of 925
+
+    HTTP
+    http_req_duration..............: avg=17.81ms  min=4.03ms   med=14.99ms  max=764.65ms p(90)=30.41ms  p(95)=36.58ms 
+      { expected_response:true }...: avg=17.81ms  min=4.03ms   med=14.99ms  max=764.65ms p(90)=30.41ms  p(95)=36.58ms 
+    http_req_failed................: 0.00%  0 out of 1853
+    http_reqs......................: 1853   35.789567/s
+
+    EXECUTION
+    iteration_duration.............: avg=535.87ms min=517.99ms med=533.87ms max=629.47ms p(90)=549.67ms p(95)=556.67ms
+    iterations.....................: 925    17.865812/s
+    vus............................: 3      min=0         max=20
+    vus_max........................: 20     min=20        max=20
+
+    NETWORK
+    data_received..................: 490 kB 9.5 kB/s
+    data_sent......................: 310 kB 6.0 kB/s
+
+
+
+
+running (0m51.8s), 00/20 VUs, 925 complete and 0 interrupted iterations
+default ✓ [======================================] 00/20 VUs  50s
+PS C:\Users\yfric\Desktop\Distributedsystem\Projekt-Lernkarten\swipelearning> 

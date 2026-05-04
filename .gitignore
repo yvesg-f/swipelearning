@@ -39,3 +39,7 @@ docs/
 # Claude AI files
 .claude/
 *.jsonl
+
+# Lokale Präsentations- und Projektdateien
+Praesentation.md
+Projekt.txt

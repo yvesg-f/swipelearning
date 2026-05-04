@@ -15,9 +15,10 @@ class Settings(BaseSettings):
     # JWT-Konfiguration:
     # Beide Backend-Instanzen kennen denselben SECRET_KEY → JWT ist
     # instanzübergreifend gültig, kein Sticky-Session nötig.
-    SECRET_KEY: str = "changeme-super-secret-key-for-jwt-swipelearning-2026"
+    # SECRET_KEY muss zwingend als Umgebungsvariable gesetzt sein (kein Default).
+    SECRET_KEY: str
     ALGORITHM: str = "HS256"                  # HMAC-SHA-256
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24  # Token läuft nach 24h ab
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60     # Token läuft nach 60 Minuten ab (OWASP)
 
     class Config:
         env_file = ".env"
