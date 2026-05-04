@@ -117,8 +117,9 @@ swipelearning/
 │   ├── backend.Dockerfile
 │   ├── frontend.Dockerfile
 │   └── nginx.conf        # Upstream pool + location rules
-├── k6/                   # Load test scripts
-├── docs/                 # Additional documentation / diagrams
+├── k6/
+│   └── load_test.js      # k6 load test (ramp-up → 20 VUs → ramp-down)
+├── .env.example          # Secret key template (copy to .env before first run)
 └── docker-compose.yml    # Full cluster definition
 ```
 
@@ -129,8 +130,25 @@ swipelearning/
 ### Prerequisites
 
 - [Docker Desktop](https://www.docker.com/products/docker-desktop/) (includes Compose)
+- [k6](https://grafana.com/docs/k6/latest/set-up/install-k6/) (only for load tests)
 
-### Run the cluster
+### 1. Configure secrets
+
+```bash
+# Copy the example env file and set your own secret key
+cp .env.example .env
+```
+
+Then open `.env` and replace the placeholder with a real key:
+
+```bash
+# Generate a cryptographically strong key (Python required)
+python -c "import secrets; print(secrets.token_hex(32))"
+```
+
+Paste the output as the value for `SECRET_KEY` in `.env`. This file is gitignored and never committed.
+
+### 2. Run the cluster
 
 ```bash
 # Build images and start all services
@@ -148,11 +166,11 @@ Services started by Docker Compose:
 | `swipelearning-backend2` | FastAPI replica 2 | `backend2:8000` |
 | `swipelearning-nginx` | Load balancer + frontend | `localhost:80` |
 
-### Run load tests
+### 3. Run load tests
 
 ```bash
-# Requires k6 installed locally: https://grafana.com/docs/k6/latest/set-up/install-k6/
-k6 run k6/<script>.js
+# Requires k6 installed locally
+k6 run k6/load_test.js
 ```
 
 ---
@@ -174,6 +192,20 @@ Adding `backend3` requires only a new Compose service and a single line in `ngin
 ### Failure Isolation
 If one backend replica crashes, Nginx continues routing to the remaining healthy replica.
 The database tier is the current single point of failure (acceptable for this challenge scope).
+
+---
+
+## Security
+
+JWT authentication follows OWASP best practices:
+
+| Measure | Implementation |
+|---|---|
+| Password storage | bcrypt hash via passlib — plaintext never persisted |
+| Secret management | `SECRET_KEY` loaded exclusively from environment variable, no hardcoded default |
+| Token lifetime | 60-minute expiry (OWASP recommendation for access tokens) |
+| Transport | Bearer token in `Authorization` header, never in URL |
+| Stateless validation | Each replica verifies the JWT signature independently — no shared session store |
 
 ---
 
