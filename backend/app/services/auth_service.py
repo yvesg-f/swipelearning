@@ -9,7 +9,7 @@
 # Beide Backend-Instanzen kennen denselben Key → jede kann jedes Token
 # validieren, ohne die andere zu fragen.
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 from jose import jwt
 from passlib.context import CryptContext
@@ -36,7 +36,7 @@ def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -
     # Struktur: Header.Payload.Signature (Base64Url-kodiert, durch Punkte getrennt)
     # Payload enthält "sub" (User-ID) und "exp" (Ablaufzeitpunkt in Unix-Zeit)
     to_encode = data.copy()
-    expire = datetime.utcnow() + (
+    expire = datetime.now(timezone.utc) + (
         expires_delta or timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
     )
     to_encode.update({"exp": expire})

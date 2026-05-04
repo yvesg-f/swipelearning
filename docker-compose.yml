@@ -4,7 +4,7 @@ services:
   # Eine einzige geteilte Datenbank — beide Backend-Instanzen lesen und schreiben hier.
   # So bleibt der Zustand konsistent, egal welche Instanz die Anfrage bearbeitet.
   db:
-    image: postgres:16-alpine
+    image: postgres:18-alpine
     container_name: swipelearning-db
     environment:
       POSTGRES_USER:     postgres
@@ -12,7 +12,7 @@ services:
       POSTGRES_DB:       swipelearning
     volumes:
       # Persistenz: Daten bleiben erhalten, auch wenn der Container neu startet.
-      - postgres_data:/var/lib/postgresql/data
+      - postgres_data:/var/lib/postgresql
     healthcheck:
       # Nginx startet erst, wenn die DB wirklich bereit ist (pg_isready).
       test: ["CMD-SHELL", "pg_isready -U postgres"]

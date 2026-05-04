@@ -3,7 +3,7 @@
 # Alle Endpunkte sind durch JWT geschützt.
 # Ein Benutzer kann nur Karten in seinen eigenen Decks verwalten.
 
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import List
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
@@ -137,7 +137,7 @@ def submit_study_answer(
     if progress:
         # Bestehenden Eintrag aktualisieren
         progress.known = answer.known
-        progress.last_reviewed = datetime.utcnow()
+        progress.last_reviewed = datetime.now(timezone.utc)
     else:
         # Neuen Eintrag anlegen (erster Durchgang)
         progress = StudyProgress(

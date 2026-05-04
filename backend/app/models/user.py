@@ -3,7 +3,7 @@
 
 from sqlalchemy import Column, Integer, String, DateTime
 from sqlalchemy.orm import relationship
-from datetime import datetime
+from datetime import datetime, timezone
 from app.db.database import Base
 
 
@@ -15,7 +15,7 @@ class User(Base):
     email = Column(String(255), unique=True, index=True, nullable=False)
     # Passwort wird NIE im Klartext gespeichert, nur als bcrypt-Hash
     hashed_password = Column(String(255), nullable=False)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
 
     # Beziehungen: Löschen eines Users löscht auch alle seine Decks und Fortschritte
     decks = relationship("Deck", back_populates="owner", cascade="all, delete-orphan")
