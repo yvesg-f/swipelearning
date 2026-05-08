@@ -1,274 +1,323 @@
-# SwipeLearning
+# SwipeLearning — Challenge Task FS 2026
 
-A flashcard-based learning application built as a **Distributed Systems** challenge project.
-Users can create decks of flashcards and swipe through them (like/dislike) to mark their
-learning progress. The system deliberately runs two stateless backend instances behind a
-load balancer to demonstrate horizontal scaling, shared-state management via a central
-database, and JWT-based authentication across replicated services.
-
----
-
-## Project Idea
-
-Traditional flashcard apps run as monoliths. SwipeLearning splits the same functionality
-across a load-balanced, multi-instance backend to explore the following distributed systems
-concepts first-hand:
-
-- **Stateless service replicas** – any request can be handled by any backend instance
-- **Shared persistent state** – a single PostgreSQL database owned by no individual service
-- **Distributed authentication** – JWT tokens verified independently by each replica
-- **Horizontal scalability** – adding a third backend instance requires zero code changes
-- **Observability under load** – k6 and Apache Bench load tests expose bottlenecks across the cluster
+**Autor:** Yves Fricker  
+**Studiengang:** Informatik, OST – Ostschweizer Fachhochschule  
+**Modul:** Distributed Systems  
+**Abgabe:** 18. Mai 2026
 
 ---
 
-## Architecture
+## 1. Projektidee
+
+SwipeLearning ist eine Karteikarten-Lernapplikation, bei der Benutzer eigene Decks mit Lernkarten erstellen und diese im Swipe-Format durcharbeiten können. Die Applikation ist als verteiltes System konzipiert: Statt eines einzelnen Servers laufen zwei identische Backend-Instanzen hinter einem Load Balancer. Damit lassen sich die zentralen Konzepte verteilter Systeme praktisch demonstrieren:
+
+- **Zustandslose Replikation** – jede Anfrage kann von jeder Instanz beantwortet werden
+- **Geteilter persistenter Zustand** – eine gemeinsame PostgreSQL-Datenbank als Single Source of Truth
+- **Verteilte Authentifizierung** – JWT-Tokens werden von jeder Instanz unabhängig verifiziert
+- **Horizontale Skalierbarkeit** – eine dritte Instanz hinzufügen erfordert null Codeänderungen
+- **Ausfallsicherheit** – fällt eine Instanz aus, übernimmt die andere nahtlos
+
+---
+
+## 2. Architektur
 
 ```
 Browser
    |
    | HTTP :80
    v
-+---------------------------+
-|        Nginx 1.27         |  <-- reverse proxy + static file server
-|  (Load Balancer + SPA)    |
-+---------------------------+
-   |  round-robin /api/*
-   +-------------------+
-   |                   |
-   v                   v
-+----------+     +----------+
-| backend1 |     | backend2 |  <-- stateless FastAPI replicas (Python 3.13)
-|  :8000   |     |  :8000   |
-+----------+     +----------+
-        \             /
-         \           /
-          v         v
-     +------------------+
-     |   PostgreSQL 18   |  <-- single source of truth
-     |   swipelearning   |
-     +------------------+
++----------------------------------+
+|           Nginx 1.27             |
+|  Load Balancer + Static Server   |
++----------------------------------+
+   |    round-robin  /api/*
+   +------------------+
+   |                  |
+   v                  v
++----------+    +----------+
+| backend1 |    | backend2 |   FastAPI (Python 3.13)
+|  :8000   |    |  :8000   |   Uvicorn ASGI
++----------+    +----------+
+       \              /
+        \            /
+         v          v
+      +------------------+
+      |   PostgreSQL 18  |
+      |   swipelearning  |
+      +------------------+
 ```
 
-### Component Details
+### Komponentenübersicht
 
-| Layer | Component | Responsibility |
+| Schicht | Komponente | Aufgabe |
 |---|---|---|
-| **Client** | Vanilla JS SPA | Renders card decks, swipe UI, login/register forms |
-| **Reverse Proxy** | Nginx 1.27 | Serves `index.html`, proxies `/api/*` to backend pool, round-robin LB |
-| **Backend** | FastAPI × 2 | REST API, business logic, JWT validation, SQLAlchemy ORM |
-| **Auth** | JWT (python-jose) | Stateless token issued on login, verified on every protected route |
-| **Database** | PostgreSQL 18 | Users, decks, cards, swipe history – shared across both replicas |
+| Client | Vanilla JS SPA | Login/Register, Deck-Verwaltung, Karten-Swipe-Interface |
+| Reverse Proxy | Nginx 1.27 | Statische Dateien ausliefern, `/api/*` zum Backend weiterleiten, Round-Robin |
+| Backend | FastAPI × 2 | REST API, Geschäftslogik, JWT-Validierung, ORM-Zugriff auf DB |
+| Authentifizierung | JWT (python-jose) | Zustandsloses Token, wird bei jeder geschützten Route geprüft |
+| Datenbank | PostgreSQL 18 | Persistente Speicherung aller Daten (Users, Decks, Cards, Lernfortschritt) |
 
-### Request Flow
+### Request-Flow
 
 ```
-1. User opens browser  →  Nginx serves index.html + static assets
-2. User registers/logs in  →  POST /api/auth/...  →  backend (any replica)
-                              backend issues JWT  →  returned to browser
-3. User loads decks  →  GET /api/decks  (JWT in Authorization header)
-                     →  Nginx routes to backend1 or backend2 (round-robin)
-                     →  replica validates JWT locally (no shared session store needed)
-                     →  SQLAlchemy queries shared PostgreSQL
-                     →  JSON response back through Nginx
-4. User swipes card  →  POST /api/decks/{id}/study  →  same flow as step 3
+1. Browser öffnen  →  Nginx liefert index.html + statische Dateien
+
+2. Registrieren / Einloggen
+   POST /api/auth/register oder /api/auth/login
+   →  Nginx  →  backend1 oder backend2 (Round-Robin)
+   →  Passwort mit bcrypt geprüft / gehashed
+   →  JWT-Token (60 min Laufzeit) zurück an Browser
+
+3. Decks laden
+   GET /api/decks/  (JWT im Authorization-Header)
+   →  Nginx  →  backend1 oder backend2
+   →  Instanz prüft JWT lokal (kein Session-Store nötig)
+   →  SQLAlchemy-Query an PostgreSQL
+   →  JSON-Antwort zurück
+
+4. Karte swipen
+   POST /api/decks/{id}/study
+   →  gleicher Flow wie 3.
+   →  Lernfortschritt wird in DB gespeichert
 ```
 
 ---
 
-## Tech Stack
+## 3. Technologie-Stack
 
-| Area | Technology | Why |
+| Bereich | Technologie | Begründung |
 |---|---|---|
-| **Backend** | Python 3.13 + FastAPI | Async-ready, auto-generated OpenAPI docs, strong type hints via Pydantic |
-| **ASGI Server** | Uvicorn | Production-grade ASGI, used directly inside Docker containers |
-| **ORM** | SQLAlchemy 2.0 | Declarative models, migration-friendly, works well with async |
-| **Authentication** | JWT via python-jose + passlib/bcrypt | Stateless – no sticky sessions, perfect for replicated services |
-| **Database** | PostgreSQL 18 | ACID-compliant, excellent concurrency, reliable under load |
-| **Frontend** | Vanilla HTML + CSS + JavaScript | No build step, trivially served as static files by Nginx |
-| **Reverse Proxy / LB** | Nginx 1.27 | Round-robin upstream pool, `/api/` path-based routing |
-| **Containerisation** | Docker + Docker Compose | One-command local cluster with all services networked together |
-| **Load Testing** | k6 + Apache Bench (ab) | Two independent tools: k6 for scripted scenarios, ab for raw concurrency benchmarks |
+| Backend | Python 3.13 + FastAPI | Async-fähig, automatische OpenAPI-Dokumentation, starke Typisierung via Pydantic |
+| ASGI-Server | Uvicorn | Produktionsreifer ASGI-Server, direkt im Docker-Container |
+| ORM | SQLAlchemy 2.0 | Deklarative Modelle, DB-agnostisch, zuverlässige Session-Verwaltung |
+| Authentifizierung | JWT (python-jose) + passlib/bcrypt | Zustandslos – keine Sticky Sessions, ideal für replizierte Dienste |
+| Datenbank | PostgreSQL 18 | ACID-konform, hervorragende Concurrency unter Last |
+| Frontend | Vanilla HTML + CSS + JavaScript | Kein Build-Schritt, direkt als statische Dateien von Nginx ausgeliefert |
+| Reverse Proxy / LB | Nginx 1.27 | Round-Robin Upstream-Pool, pfadbasiertes Routing (`/api/*`) |
+| Containerisierung | Docker + Docker Compose | Ein-Befehl-Start des gesamten Clusters |
+| Lasttests | k6 + Apache Bench | Zwei unabhängige Tools: k6 für Szenarien, ab für Rohdurchsatz |
 
 ---
 
-## Project Structure
+## 4. Projektstruktur
 
 ```
 swipelearning/
 ├── backend/
 │   ├── app/
-│   │   ├── api/          # Route handlers (auth, decks, cards, study)
-│   │   ├── core/         # Config, JWT helpers, security utilities
-│   │   ├── db/           # Database session factory
-│   │   ├── models/       # SQLAlchemy ORM models
-│   │   ├── schemas/      # Pydantic request / response schemas
-│   │   ├── services/     # Business logic layer
-│   │   └── main.py       # FastAPI app factory
+│   │   ├── api/
+│   │   │   ├── endpoints/
+│   │   │   │   ├── auth.py       # Register, Login, Me
+│   │   │   │   ├── decks.py      # CRUD Decks
+│   │   │   │   ├── cards.py      # CRUD Cards + Study-Modus
+│   │   │   │   └── health.py     # Health-Endpoint (zeigt Instanzname)
+│   │   │   ├── deps.py           # JWT-Validierung als Dependency
+│   │   │   └── routes.py         # Router-Aggregation
+│   │   ├── core/
+│   │   │   ├── config.py         # Konfiguration via Env-Variablen
+│   │   │   └── security.py       # Passwort-Hashing, JWT-Erstellung
+│   │   ├── db/
+│   │   │   ├── database.py       # SQLAlchemy Engine + Session
+│   │   │   └── init_db.py        # DB-Initialisierung mit Advisory Lock
+│   │   ├── models/               # SQLAlchemy ORM-Modelle
+│   │   ├── schemas/              # Pydantic Request/Response-Schemas
+│   │   ├── services/             # Business-Logic (auth_service)
+│   │   └── main.py               # FastAPI App-Factory
 │   ├── requirements.txt
 │   └── run.py
 ├── frontend/
-│   ├── index.html
+│   ├── index.html                # Single Page Application
 │   ├── css/style.css
 │   └── js/
-│       ├── api.js        # Fetch wrappers + JWT token management
-│       └── app.js        # UI logic, swipe interactions, card flip animation
+│       ├── api.js                # Fetch-Wrapper + JWT-Verwaltung
+│       └── app.js                # UI-Logik, Swipe, Card-Flip
 ├── docker/
 │   ├── backend.Dockerfile
 │   ├── frontend.Dockerfile
-│   └── nginx.conf        # Upstream pool + location rules
+│   └── nginx.conf                # Upstream-Pool + Location-Regeln
 ├── k6/
-│   └── load_test.js      # k6 load test (ramp-up → 20 VUs → ramp-down)
+│   ├── load_test.js              # k6 Lasttest-Szenario
+│   └── k6_test.md                # Dokumentierte Ergebnisse
 ├── loadtest/
-│   └── ab_test.sh        # Apache Bench load test via Docker (no install needed)
-├── .env.example          # Secret key template (copy to .env before first run)
-└── docker-compose.yml    # Full cluster definition
+│   ├── ab_test.sh                # Apache Bench via Docker
+│   └── ab_test.md                # Dokumentierte Ergebnisse
+├── .env.example                  # Template für SECRET_KEY
+└── docker-compose.yml            # Vollständige Cluster-Definition
 ```
 
 ---
 
-## Getting Started
+## 5. Inbetriebnahme
 
-### Prerequisites
+### Voraussetzungen
 
-- [Docker Desktop](https://www.docker.com/products/docker-desktop/) (includes Compose)
-- [k6](https://grafana.com/docs/k6/latest/set-up/install-k6/) (only for k6 load tests)
-- Apache Bench runs via Docker — no extra installation needed
+- [Docker Desktop](https://www.docker.com/products/docker-desktop/) (enthält Docker Compose)
+- k6 (nur für k6-Lasttests, optional)
 
-### 1. Configure secrets
+### Schritt 1 — Secrets konfigurieren
 
 ```bash
-# Copy the example env file and set your own secret key
 cp .env.example .env
 ```
 
-Then open `.env` and replace the placeholder with a real key:
+`.env` öffnen und `SECRET_KEY` mit einem sicheren Zufallswert befüllen:
 
 ```bash
-# Generate a cryptographically strong key (Python required)
 python -c "import secrets; print(secrets.token_hex(32))"
 ```
 
-Paste the output as the value for `SECRET_KEY` in `.env`. This file is gitignored and never committed.
+> Dies ist der einzige manuelle Schritt — Secrets werden bewusst nicht im Repository gespeichert.
 
-### 2. Run the cluster
+### Schritt 2 — System starten
 
 ```bash
-# Build images and start all services
 docker compose up --build
-
-# The app is available at http://localhost
 ```
 
-Services started by Docker Compose:
+Die Applikation ist danach unter **http://localhost** erreichbar.
 
-| Container | Role | Internal address |
+Was automatisch passiert:
+
+1. Docker baut alle Images (Backend Python 3.13, Frontend Nginx)
+2. PostgreSQL 18 startet und besteht den Health-Check
+3. Beide Backend-Instanzen starten, sobald die DB bereit ist
+4. Nginx startet und nimmt Verbindungen auf Port 80 an
+5. Beim FastAPI-Start ruft jede Instanz `init_db()` auf — ein PostgreSQL Advisory Lock stellt sicher, dass die Tabellen nur einmal angelegt werden (kein Race Condition)
+
+| Container | Rolle | Interne Adresse |
 |---|---|---|
 | `swipelearning-db` | PostgreSQL 18 | `db:5432` |
-| `swipelearning-backend1` | FastAPI replica 1 | `backend1:8000` |
-| `swipelearning-backend2` | FastAPI replica 2 | `backend2:8000` |
-| `swipelearning-nginx` | Load balancer + frontend | `localhost:80` |
+| `swipelearning-backend1` | FastAPI Instanz 1 | `backend1:8000` |
+| `swipelearning-backend2` | FastAPI Instanz 2 | `backend2:8000` |
+| `swipelearning-nginx` | Load Balancer + Frontend | `localhost:80` |
 
-Verify all containers are healthy before running tests:
+### Schritt 3 — Failover demonstrieren
 
 ```bash
-docker compose ps
+# Eine Instanz abschalten — System läuft weiter
+docker stop swipelearning-backend1-1
+
+# Instanz wieder starten
+docker start swipelearning-backend1-1
 ```
 
-### 3. Run load tests
+---
 
-**k6** — scripted scenario with ramp-up, JWT auth, custom metrics:
+## 6. Lasttests
+
+### k6 — Skriptbasierter Lasttest (20 VUs, 50 Sekunden)
+
+Getesteter Endpoint: `GET /api/decks/` (JWT-geschützt)
 
 ```bash
 k6 run k6/load_test.js
 ```
 
-**Apache Bench** — raw concurrency benchmark, runs via Docker (no install needed):
+| Metrik | Wert |
+|---|---|
+| Gesamtanfragen | 1 853 |
+| Durchsatz | 35.8 req/s |
+| Latenz p(95) | 36.6 ms |
+| Fehlerrate | 0.00 % |
+| Alle Checks | ✓ 100 % |
+
+### Apache Bench — Rohdurchsatz (100 concurrent, 1 000 Anfragen)
 
 ```bash
-# 1000 requests, 100 concurrent — shows round-robin distribution via /api/health
 docker run --rm httpd:alpine ab -n 1000 -c 100 http://host.docker.internal/api/health
-
-# Or use the included script (Git Bash / WSL):
-bash loadtest/ab_test.sh
 ```
 
----
-
-## Load Test Results
-
-### k6 (20 VUs, 50 s)
-
-| Metric | Value |
+| Metrik | Wert |
 |---|---|
-| Total requests | 1 853 |
-| Throughput | 35.8 req/s |
-| p(95) latency | 36.6 ms |
-| Error rate | 0.00 % |
-| All checks | ✓ 100 % |
+| Gesamtanfragen | 1 000 |
+| Durchsatz | 1 225 req/s |
+| Mittlere Latenz | 77 ms |
+| Latenz p(95) | 113 ms |
+| Fehlgeschlagene Anfragen | 0 |
 
-### Apache Bench (100 concurrent, 1 000 requests)
+**Beobachtung:** Beide Tools zeigen 0% Fehlerrate unter gleichzeitiger Last. Der Health-Endpoint gibt den Container-Hostnamen zurück und bestätigt, dass beide Instanzen Anfragen erhalten (Round-Robin aktiv).
 
-| Metric | Value |
+**Bottleneck-Analyse:** Bei diesem Setup ist die PostgreSQL-Instanz der potenzielle Engpass, da beide Backend-Instanzen sich eine DB teilen. Die Backends selbst sind zustandslos und horizontal unbegrenzt skalierbar — die DB ist der Single Point of Failure.
+
+---
+
+## 7. Sicherheit (OWASP JWT Guidelines)
+
+| Massnahme | Implementierung |
 |---|---|
-| Total requests | 1 000 |
-| Throughput | 1 225 req/s |
-| Mean latency | 77 ms |
-| p(95) latency | 113 ms |
-| Failed requests | 0 |
-| Nginx version | 1.27.5 |
-
-Both tools confirm zero errors under load, with all requests successfully distributed across both backend replicas.
-
----
-
-## Key Distributed Systems Properties
-
-### Statelessness
-Both backend replicas share no in-memory state. Every request carries a self-contained JWT,
-so any replica can authenticate and serve it without coordination.
-
-### Shared Database as Single Source of Truth
-All writes (register, create deck, swipe) go to the same PostgreSQL instance.
-PostgreSQL's MVCC concurrency control handles concurrent requests from both replicas safely.
-
-### Load Balancing
-Nginx distributes requests using round-robin across `backend1` and `backend2`.
-Adding `backend3` requires only a new Compose service and a single line in `nginx.conf`.
-
-### Failure Isolation
-If one backend replica crashes, Nginx continues routing to the remaining healthy replica.
-The database tier is the current single point of failure (acceptable for this challenge scope).
+| Passwort-Speicherung | bcrypt-Hash via passlib — Klartext wird nie gespeichert |
+| Secret Management | `SECRET_KEY` ausschliesslich aus Umgebungsvariable, kein hartcodierter Default |
+| Token-Laufzeit | 60 Minuten (OWASP-Empfehlung für Access Tokens) |
+| Token-Transport | Bearer-Token im `Authorization`-Header, nie in der URL |
+| Zustandslose Validierung | Jede Instanz prüft die JWT-Signatur unabhängig — kein geteilter Session-Store |
+| Minimaler Token-Inhalt | Nur `sub` (User-ID) und `exp` (Ablaufzeit) im Payload |
+| XSS-Prävention | `escHtml()`-Funktion im Frontend verhindert Injection in die DOM |
 
 ---
 
-## Frontend — Card Flip Animation
+## 8. Verteilte Systeme — Designentscheidungen
 
-The flashcard flip effect is implemented with pure CSS 3D transforms, triggered by a single
-JavaScript class toggle:
+### Zustandslosigkeit der Backend-Instanzen
 
-- **CSS** (`style.css`): `.flashcard` has `perspective: 1200px`; the inner wrapper uses
-  `transform-style: preserve-3d` and `transition: transform .55s`. The back face starts at
-  `rotateY(180deg)` and both faces have `backface-visibility: hidden`.
-- **JS** (`app.js`): `flipCard()` adds the class `flipped` to `#flashcard`, which applies
-  `rotateY(180deg)` to the inner wrapper — CSS handles the rest.
+Beide Instanzen teilen keinerlei In-Memory-Zustand. Jede Anfrage trägt ein selbst-beschreibendes JWT, das von jeder Instanz unabhängig verifiziert werden kann. Es wird kein gemeinsamer Session-Store (z.B. Redis) benötigt.
+
+### Geteilter SECRET_KEY
+
+Beide Backend-Instanzen lesen denselben `SECRET_KEY` aus der Umgebungsvariable. Ein JWT, das von `backend1` ausgestellt wurde, kann von `backend2` genauso validiert werden — das ist die Grundvoraussetzung für zustandslose Authentifizierung in replizierten Diensten.
+
+### Advisory Lock bei DB-Initialisierung
+
+Starten beide Instanzen gleichzeitig (was Docker Compose tut), würden beide versuchen, die Tabellen anzulegen. Der PostgreSQL Advisory Lock (`pg_advisory_xact_lock`) stellt sicher, dass nur eine Instanz die `CREATE TABLE`-Anweisungen ausführt, während die andere wartet. SQLAlchemy's `create_all()` ist idempotent — bestehende Tabellen werden nicht überschrieben.
+
+### Round-Robin Load Balancing mit Failover
+
+Nginx verteilt Anfragen standardmässig im Round-Robin-Verfahren. Mit `proxy_next_upstream error timeout` leitet Nginx Anfragen automatisch an die andere Instanz weiter, falls eine nicht antwortet. Damit ist ein einfaches Failover ohne zusätzliche Konfiguration gegeben.
+
+### Skalierbarkeit
+
+Eine dritte Backend-Instanz hinzuzufügen erfordert ausschliesslich:
+1. Einen neuen Service in `docker-compose.yml`
+2. Eine neue Zeile im `upstream backend_pool` in `nginx.conf`
+
+Kein Anwendungscode muss verändert werden.
 
 ---
 
-## Security
+## 9. Bekannte Einschränkungen
 
-JWT authentication follows OWASP best practices:
-
-| Measure | Implementation |
+| Thema | Beschreibung |
 |---|---|
-| Password storage | bcrypt hash via passlib — plaintext never persisted |
-| Secret management | `SECRET_KEY` loaded exclusively from environment variable, no hardcoded default |
-| Token lifetime | 60-minute expiry (OWASP recommendation for access tokens) |
-| Transport | Bearer token in `Authorization` header, never in URL |
-| Stateless validation | Each replica verifies the JWT signature independently — no shared session store |
+| HTTPS | System läuft auf HTTP Port 80 (Development). In Produktion wäre TLS via Nginx oder Traefik nötig. |
+| DB Single Point of Failure | PostgreSQL ist nicht repliziert. Bei DB-Ausfall fällt die gesamte Applikation aus. |
+| Version Pinning | `requirements.txt` nutzt `>=`-Constraints. In Produktion würde man exakte Versionen mit `pip freeze` fixieren. |
+| Refresh Tokens | Es gibt nur Access Tokens (60 min). Produktionssysteme würden zusätzlich langlebige Refresh Tokens verwenden. |
 
 ---
 
-## Author
+## 10. Verwendete Open-Source-Bibliotheken
 
-Yves Fricker — OST Distributed Systems, 2026
+| Bibliothek | Lizenz | Verwendung |
+|---|---|---|
+| FastAPI | MIT | Web-Framework |
+| Uvicorn | BSD | ASGI-Server |
+| SQLAlchemy | MIT | ORM |
+| psycopg2 | LGPL | PostgreSQL-Treiber |
+| python-jose | MIT | JWT |
+| passlib | BSD | Passwort-Hashing |
+| bcrypt | Apache 2.0 | Hashing-Algorithmus |
+| Pydantic | MIT | Datenvalidierung |
+| Nginx | BSD | Reverse Proxy / LB |
+| PostgreSQL | PostgreSQL License | Datenbank |
+| k6 | AGPL | Lasttest |
+
+Alle Bibliotheken sind Open-Source-Software gemäss den Anforderungen des Challenge Tasks.
+
+---
+
+## 11. KI-Unterstützung
+
+Dieses Projekt wurde mit Unterstützung von **Claude Code** (Anthropic) entwickelt. Gemäss den Anforderungen des Challenge Tasks verstehe und erkläre ich den gesamten Code vollständig, unabhängig davon, wie er entstanden ist.
+
+---
+
+*Yves Fricker — OST Distributed Systems, FS 2026*
