@@ -5,9 +5,10 @@ from sqlalchemy import text
 from app.db.database import engine, Base
 
 # Alle Modelle importieren, damit SQLAlchemy sie kennt, bevor create_all läuft
-from app.models.user import User        # noqa: F401
-from app.models.deck import Deck        # noqa: F401
+from app.models.user import User                 # noqa: F401
+from app.models.deck import Deck                 # noqa: F401
 from app.models.card import Card, StudyProgress  # noqa: F401
+from app.models.refresh_token import RefreshToken  # noqa: F401
 
 
 def init_db():

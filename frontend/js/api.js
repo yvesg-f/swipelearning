@@ -1,49 +1,80 @@
 /**
  * api.js — Alle API-Aufrufe an das Backend via Nginx-Proxy auf /api/
  *
- * - Das Frontend ist eine Single Page Application (SPA) — kein Page-Reload
- * - JWT wird im localStorage gespeichert und bei jeder Anfrage mitgeschickt
- * - Alle Anfragen gehen an /api/* → Nginx leitet sie zum Backend weiter
- *   (Browser sieht nur eine Origin → kein CORS-Problem)
+ * - JWT (Access-Token) wird im localStorage gespeichert und bei jeder Anfrage mitgeschickt
+ * - Refresh-Token wird separat gespeichert und bei 401 automatisch verwendet
+ * - Bei abgelaufenem Access-Token: transparenter Refresh + Retry der ursprünglichen Anfrage
+ * - Bei ungültigem Refresh-Token: Logout (Tokens löschen, App zeigt Login)
  */
 
 const API = {
   _base: '/api',
 
-  // JWT aus dem localStorage laden (bleibt nach Page-Reload erhalten)
   _token: localStorage.getItem('token'),
+  _refreshToken: localStorage.getItem('refresh_token'),
 
-  setToken(token) {
-    // Token setzen (nach Login) oder löschen (nach Logout)
-    this._token = token;
-    if (token) localStorage.setItem('token', token);
+  setTokens(access, refresh) {
+    this._token = access;
+    this._refreshToken = refresh;
+    if (access) localStorage.setItem('token', access);
     else localStorage.removeItem('token');
+    if (refresh) localStorage.setItem('refresh_token', refresh);
+    else localStorage.removeItem('refresh_token');
   },
 
   _headers() {
-    // Standard-Header für alle JSON-Anfragen
     const h = { 'Content-Type': 'application/json' };
-    // JWT als Bearer-Token anhängen: "Authorization: Bearer <token>"
     if (this._token) h['Authorization'] = `Bearer ${this._token}`;
     return h;
   },
 
+  async _refreshAccessToken() {
+    if (!this._refreshToken) return false;
+    try {
+      const res = await fetch(`${this._base}/auth/refresh`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refresh_token: this._refreshToken }),
+      });
+      if (!res.ok) {
+        this.setTokens(null, null);
+        return false;
+      }
+      const data = await res.json();
+      this.setTokens(data.access_token, data.refresh_token);
+      return true;
+    } catch {
+      return false;
+    }
+  },
+
   async _req(method, path, body = null) {
-    // Zentrale Hilfsfunktion für alle API-Anfragen
     const opts = { method, headers: this._headers() };
     if (body !== null) opts.body = JSON.stringify(body);
     const res = await fetch(`${this._base}${path}`, opts);
 
-    // 204 No Content hat keinen Body
-    if (res.status === 204) return null;
+    // Access-Token abgelaufen → einmal transparent erneuern und Anfrage wiederholen
+    if (res.status === 401 && this._refreshToken) {
+      const refreshed = await this._refreshAccessToken();
+      if (refreshed) {
+        const opts2 = { method, headers: this._headers() };
+        if (body !== null) opts2.body = JSON.stringify(body);
+        const res2 = await fetch(`${this._base}${path}`, opts2);
+        if (res2.status === 204) return null;
+        const ct2 = res2.headers.get('content-type') || '';
+        const data2 = ct2.includes('application/json')
+          ? await res2.json()
+          : { detail: await res2.text() };
+        if (!res2.ok) throw new Error(data2.detail || `HTTP ${res2.status}`);
+        return data2;
+      }
+    }
 
-    // JSON parsen, falls der Server JSON zurückgibt
+    if (res.status === 204) return null;
     const ct = res.headers.get('content-type') || '';
     const data = ct.includes('application/json')
       ? await res.json()
       : { detail: await res.text() };
-
-    // Fehler werfen, damit der Aufrufer sie mit try/catch abfangen kann
     if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
     return data;
   },
@@ -62,16 +93,27 @@ const API = {
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.detail || 'Login failed');
-    return data;  // { access_token: "...", token_type: "bearer" }
+    return data;  // { access_token, refresh_token, token_type }
+  },
+
+  async logout() {
+    if (this._refreshToken) {
+      try {
+        await fetch(`${this._base}/auth/logout`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ refresh_token: this._refreshToken }),
+        });
+      } catch { /* ignore network errors on logout */ }
+    }
+    this.setTokens(null, null);
   },
 
   register(username, email, password) {
-    // Neuen Account anlegen
     return this._req('POST', '/auth/register', { username, email, password });
   },
 
   getMe() {
-    // Eigenes Profil abrufen — prüft gleichzeitig ob das Token noch gültig ist
     return this._req('GET', '/auth/me');
   },
 

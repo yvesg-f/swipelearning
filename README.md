@@ -54,8 +54,8 @@ Browser
 | Client | Vanilla JS SPA | Login/Register, Deck-Verwaltung, Karten-Swipe-Interface |
 | Reverse Proxy | Nginx 1.27 | Statische Dateien ausliefern, `/api/*` zum Backend weiterleiten, Round-Robin |
 | Backend | FastAPI × 2 | REST API, Geschäftslogik, JWT-Validierung, ORM-Zugriff auf DB |
-| Authentifizierung | JWT (python-jose) | Zustandsloses Token, wird bei jeder geschützten Route geprüft |
-| Datenbank | PostgreSQL 18 | Persistente Speicherung aller Daten (Users, Decks, Cards, Lernfortschritt) |
+| Authentifizierung | JWT + Refresh-Tokens (python-jose) | Kurzlebige Access-Tokens (15 min) + rotierbare Refresh-Tokens (7 Tage, in PostgreSQL gespeichert) |
+| Datenbank | PostgreSQL 18 | Persistente Speicherung aller Daten (Users, Decks, Cards, Lernfortschritt, Refresh-Tokens) |
 
 ### Request-Flow
 
@@ -66,7 +66,14 @@ Browser
    POST /api/auth/register oder /api/auth/login
    →  Nginx  →  backend1 oder backend2 (Round-Robin)
    →  Passwort mit bcrypt geprüft / gehashed
-   →  JWT-Token (60 min Laufzeit) zurück an Browser
+   →  Access-Token (15 min) + Refresh-Token (7 Tage) zurück an Browser
+   →  Refresh-Token wird als SHA-256-Hash in PostgreSQL gespeichert
+
+2b. Token erneuern (automatisch im Hintergrund, nach 15 min)
+   POST /api/auth/refresh (Refresh-Token im Request-Body)
+   →  Nginx  →  backend1 oder backend2
+   →  Alter Refresh-Token wird sofort ungültig (Rotation)
+   →  Neues Access-Token + neues Refresh-Token zurück
 
 3. Decks laden
    GET /api/decks/  (JWT im Authorization-Header)
@@ -107,7 +114,7 @@ swipelearning/
 │   ├── app/
 │   │   ├── api/
 │   │   │   ├── endpoints/
-│   │   │   │   ├── auth.py       # Register, Login, Me
+│   │   │   │   ├── auth.py       # Register, Login, Refresh, Logout, Me
 │   │   │   │   ├── decks.py      # CRUD Decks
 │   │   │   │   ├── cards.py      # CRUD Cards + Study-Modus
 │   │   │   │   └── health.py     # Health-Endpoint (zeigt Instanzname)
@@ -119,7 +126,7 @@ swipelearning/
 │   │   ├── db/
 │   │   │   ├── database.py       # SQLAlchemy Engine + Session
 │   │   │   └── init_db.py        # DB-Initialisierung mit Advisory Lock
-│   │   ├── models/               # SQLAlchemy ORM-Modelle
+│   │   ├── models/               # SQLAlchemy ORM-Modelle (user, deck, card, refresh_token)
 │   │   ├── schemas/              # Pydantic Request/Response-Schemas
 │   │   ├── services/             # Business-Logic (auth_service)
 │   │   └── main.py               # FastAPI App-Factory
@@ -129,7 +136,7 @@ swipelearning/
 │   ├── index.html                # Single Page Application
 │   ├── css/style.css
 │   └── js/
-│       ├── api.js                # Fetch-Wrapper + JWT-Verwaltung
+│       ├── api.js                # Fetch-Wrapper + Token-Verwaltung + Auto-Refresh
 │       └── app.js                # UI-Logik, Swipe, Card-Flip
 ├── docker/
 │   ├── backend.Dockerfile
@@ -247,7 +254,10 @@ docker run --rm httpd:alpine ab -n 1000 -c 100 http://host.docker.internal/api/h
 |---|---|
 | Passwort-Speicherung | bcrypt-Hash via passlib — Klartext wird nie gespeichert |
 | Secret Management | `SECRET_KEY` ausschliesslich aus Umgebungsvariable, kein hartcodierter Default |
-| Token-Laufzeit | 60 Minuten (OWASP-Empfehlung für Access Tokens) |
+| Access-Token-Laufzeit | 15 Minuten — kurze Lebensdauer begrenzt das Zeitfenster bei Token-Diebstahl |
+| Refresh-Token-Rotation | Bei jeder Nutzung des Refresh-Tokens wird der alte sofort widerrufen und ein neues Paar ausgestellt |
+| Reuse-Detection | Wird ein bereits widerrufener Refresh-Token erneut verwendet, werden alle Tokens des Users gesperrt (Token-Family-Invalidierung gegen Replay-Angriffe) |
+| Server-seitige Revozierung | Refresh-Tokens in PostgreSQL gespeichert (nur als SHA-256-Hash) — sofortiger Logout via `POST /auth/logout` möglich |
 | Token-Transport | Bearer-Token im `Authorization`-Header, nie in der URL |
 | Zustandslose Validierung | Jede Instanz prüft die JWT-Signatur unabhängig — kein geteilter Session-Store |
 | Minimaler Token-Inhalt | Nur `sub` (User-ID) und `exp` (Ablaufzeit) im Payload |
@@ -273,6 +283,10 @@ Starten beide Instanzen gleichzeitig (was Docker Compose tut), würden beide ver
 
 Nginx verteilt Anfragen standardmässig im Round-Robin-Verfahren. Mit `proxy_next_upstream error timeout` leitet Nginx Anfragen automatisch an die andere Instanz weiter, falls eine nicht antwortet. Damit ist ein einfaches Failover ohne zusätzliche Konfiguration gegeben.
 
+### Refresh-Tokens in einem replizierten System
+
+Refresh-Tokens sind serverseitig gespeichert (PostgreSQL) und daher per Definition zustandsbehaftet. Dennoch bleibt das System vollständig horizontal skalierbar: Beide Backend-Instanzen greifen auf dieselbe PostgreSQL-Instanz zu — ein Refresh-Token, das bei `backend1` ausgestellt wurde, kann von `backend2` genauso validiert und rotiert werden. Access-Tokens bleiben weiterhin komplett zustandslos (JWT-Signaturprüfung lokal, ohne DB-Abfrage).
+
 ### Skalierbarkeit
 
 Eine dritte Backend-Instanz hinzuzufügen erfordert ausschliesslich:
@@ -290,7 +304,7 @@ Kein Anwendungscode muss verändert werden.
 | HTTPS | System läuft auf HTTP Port 80 (Development). In Produktion wäre TLS via Nginx oder Traefik nötig. |
 | DB Single Point of Failure | PostgreSQL ist nicht repliziert. Bei DB-Ausfall fällt die gesamte Applikation aus. |
 | Version Pinning | `requirements.txt` nutzt `>=`-Constraints. In Produktion würde man exakte Versionen mit `pip freeze` fixieren. |
-| Refresh Tokens | Es gibt nur Access Tokens (60 min). Produktionssysteme würden zusätzlich langlebige Refresh Tokens verwenden. |
+| Token-Cleanup | Abgelaufene und widerrufene Refresh-Token-Einträge verbleiben in der `refresh_tokens`-Tabelle — kein automatischer Cleanup-Job (Cronjob oder Datenbankpartitionierung fehlt). |
 
 ---
 

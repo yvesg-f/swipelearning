@@ -18,7 +18,8 @@ class Settings(BaseSettings):
     # SECRET_KEY muss zwingend als Umgebungsvariable gesetzt sein (kein Default).
     SECRET_KEY: str
     ALGORITHM: str = "HS256"                  # HMAC-SHA-256
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60     # Token läuft nach 60 Minuten ab (OWASP)
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 15     # Kurze Lebensdauer — Refresh-Token übernimmt die Erneuerung
+    REFRESH_TOKEN_EXPIRE_DAYS: int = 7        # Refresh-Token: 7 Tage (wird bei jeder Nutzung rotiert)
 
     class Config:
         env_file = ".env"

@@ -20,3 +20,4 @@ class User(Base):
     # Beziehungen: Löschen eines Users löscht auch alle seine Decks und Fortschritte
     decks = relationship("Deck", back_populates="owner", cascade="all, delete-orphan")
     study_progress = relationship("StudyProgress", back_populates="user", cascade="all, delete-orphan")
+    refresh_tokens = relationship("RefreshToken", back_populates="user", cascade="all, delete-orphan")

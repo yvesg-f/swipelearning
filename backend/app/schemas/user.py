@@ -24,6 +24,12 @@ class UserOut(BaseModel):
 
 
 class Token(BaseModel):
-    # Ausgabe-Schema für den Login — enthält den JWT
+    # Ausgabe-Schema für Login und Refresh — enthält Access- und Refresh-Token
     access_token: str
-    token_type: str = "bearer"  # Standard-Typ laut OAuth2-Spec
+    token_type: str = "bearer"
+    refresh_token: str
+
+
+class TokenRefresh(BaseModel):
+    # Eingabe-Schema für POST /auth/refresh und POST /auth/logout
+    refresh_token: str

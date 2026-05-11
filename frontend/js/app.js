@@ -29,7 +29,7 @@ function showApp() {
       showView('dashboard');
     })
     .catch(err => {
-      API.setToken(null);
+      API.setTokens(null, null);
       showError('login-error', 'Login failed: ' + err.message);
     });
 }
@@ -61,7 +61,7 @@ async function handleLogin(e) {
   btn.textContent = 'Signing in…';
   try {
     const data = await API.login(username, password);
-    API.setToken(data.access_token);
+    API.setTokens(data.access_token, data.refresh_token);
     showApp();
   } catch (err) {
     showError('login-error', err.message);
@@ -83,7 +83,7 @@ async function handleRegister(e) {
     await API.register(username, email, password);
     // Auto-login after registration
     const data = await API.login(username, password);
-    API.setToken(data.access_token);
+    API.setTokens(data.access_token, data.refresh_token);
     showApp();
   } catch (err) {
     showError('register-error', err.message);
@@ -93,8 +93,8 @@ async function handleRegister(e) {
   }
 }
 
-function handleLogout() {
-  API.setToken(null);
+async function handleLogout() {
+  await API.logout();
   document.getElementById('app-view').classList.add('hidden');
   document.getElementById('auth-view').classList.remove('hidden');
   document.getElementById('login-username').value = '';
